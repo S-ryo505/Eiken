@@ -1,6 +1,6 @@
 'use strict';
 /* ===== ここえいご  app.js ===== */
-const APP_VER = '2.4.0';
+const APP_VER = '2.5.0';
 const $ = (s, e = document) => e.querySelector(s);
 const $$ = (s, e = document) => [...e.querySelectorAll(s)];
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -107,10 +107,15 @@ function logAnswer(ok) {
 }
 /* ---- パパからの ごほうび（⭐の数で） ----
    1日に カウントする⭐は さいだい rwCap こ（おかわりや ゲームの やりすぎで ふえすぎないように） */
-const RW = () => ({ stars: S.set.rwStars || 400, yen: S.set.rwYen || 100, cap: S.set.rwCap || 80 });
-function rewardPts() { const c = RW().cap; return Object.values(S.log || {}).reduce((a, L) => a + Math.min(L.st || 0, c), 0); }
+const RW = () => ({ stars: S.set.rwStars || 1600, yen: S.set.rwYen || 100, cap: S.set.rwCap || 80 });
+function rewardPts(P = S) { const c = (P.set && P.set.rwCap) || 80; return Object.values(P.log || {}).reduce((a, L) => a + Math.min(L.st || 0, c), 0); }
+// 「ここから かぞえなおす」きじゅん（⭐の数を かえた時に、もらった分は そのままにして つぎから 新しい数で）
+function rwRebase(P = S) { P.rwBase = { pts: rewardPts(P), n: (P.rw || []).length }; }
+const rwFrom = () => S.rwBase || { pts: 0, n: 0 };
+// v2.5.0：ごほうびを 4ばい むずかしく（これまでの せってい×4。もらった分は そのまま）
+function rwMigrate(P) { if (!P.set || P.set.rw4) return; P.set.rwStars = (P.set.rwStars || 400) * 4; P.set.rw4 = 1; rwRebase(P); }
 function checkReward() {
-  const r = RW(), n = Math.floor(rewardPts() / r.stars); S.rw = S.rw || [];
+  const r = RW(), b = rwFrom(), n = b.n + Math.floor((rewardPts() - b.pts) / r.stars); S.rw = S.rw || [];
   while (S.rw.length < n) {
     S.rw.push({ d: todayKey(), yen: r.yen, paid: false });
     setTimeout(() => { confetti(); sfx('fan'); modal(`<div class="center"><div style="font-size:64px">🎉</div><b style="font-size:22px">⭐${r.stars}こ たっせい！</b><p>パパから ごほうび ${r.yen}えん！<br>パパに この がめんを 見せてね</p><button class="btn big" onclick="closeModal()">やったー！</button></div>`); }, 600);
@@ -514,7 +519,7 @@ function home() {
    ${doneToday ? okwCard() : `<button class="btn big" id="setBtn">${T.st ? `つづきから（${T.st + 1}/${STAGES.length}）▶` : 'スタート ▶'}</button>`}
   </div>
   <div class="week">${week}</div>
-  ${(() => { const r = RW(), pts = rewardPts(), cur = pts % r.stars; return `<div class="rwline">🎁 ⭐${r.stars}こで パパから ごほうび！ <b>${cur}</b> / ${r.stars}<div class="meter" style="height:8px;margin:3px 0 0"><i style="width:${cur / r.stars * 100}%"></i></div><span class="small">※ 1日 ⭐${r.cap}こまで かぞえるよ</span></div>`; })()}
+  ${(() => { const r = RW(), pts = rewardPts() - rwFrom().pts, cur = ((pts % r.stars) + r.stars) % r.stars; return `<div class="rwline">🎁 ⭐${r.stars}こで パパから ごほうび！ <b>${cur}</b> / ${r.stars}<div class="meter" style="height:8px;margin:3px 0 0"><i style="width:${cur / r.stars * 100}%"></i></div><span class="small">※ 1日 ⭐${r.cap}こまで かぞえるよ</span></div>`; })()}
   <div id="voiceNote"></div>
   <div class="sec-title">${locked ? '🔒 ワンセットが おわったら あそべるよ' : 'あそびながら まなぼう'}</div>
   <div class="grid">${modes.map(m => `<button class="tile ${locked && !FREE.includes(m[0]) ? 'locked' : ''}" data-m="${m[0]}">${m[0] === 'review' && S.review.length ? `<span class="badge">${S.review.length}</span>` : ''}<div class="i">${m[1]}</div><div class="n">${m[2]}</div><div class="h">${m[3]}</div></button>`).join('')}</div>
@@ -1306,10 +1311,10 @@ function settings() {
   ${DEBUG ? `<div class="panel" style="border:3px dashed var(--purple)">
     <b>🔧 おうちの人モード</b><div class="small">バージョンを 5かい つづけて おすと 出たり きえたり します</div>
     <div class="switch"><span><b>ワンセットが おわるまで ゲームを ロック</b><br><span class="small">ずかん・きせかえ・ABC・おうちの人と見る は いつでも ひらけます</span></span><button class="tog ${S.set.lock ? 'on' : ''}" id="sLock"></button></div>
-    <div class="field"><label>ごほうび：⭐なんこで</label>${seg('sRwS', [[300, '300こ'], [400, '400こ'], [500, '500こ']], RW().stars)}</div>
-    <div class="field"><label>ごほうび：いくら</label>${seg('sRwY', [[50, '50円'], [100, '100円'], [200, '200円']], RW().yen)}</div>
+    <div class="field"><label>ごほうび：⭐なんこで</label>${seg('sRwS', [[1000, '1000こ'], [1600, '1600こ'], [2000, '2000こ']], RW().stars)}</div>
+    <div class="field"><label>ごほうび：いくら</label>${seg('sRwY', [[100, '100円'], [300, '300円'], [500, '500円']], RW().yen)}</div>
     <div class="field"><label>1日に かぞえる⭐の上限</label>${seg('sRwC', [[60, '60こ'], [80, '80こ'], [100, '100こ']], RW().cap)}</div>
-    <div class="small">いまの ごほうび⭐：${rewardPts()}こ（上限こみ）</div>
+    <div class="small">つぎの ごほうびまで：${(() => { const r = RW(), x = rewardPts() - rwFrom().pts; return `${((x % r.stars) + r.stars) % r.stars} / ${r.stars}こ`; })()}（1日の上限こみ）。めやす：毎日がんばって 1日 ⭐60〜80こ</div>
     ${(S.rw || []).length ? `<div class="list" style="margin-top:6px">${S.rw.map((x, i) => `<div class="row-btn"><span class="i">🎁</span><span class="t">${x.d.slice(5).replace('-', '/')}　${x.yen}円</span><button class="btn sm ${x.paid ? 'mint' : 'sub'}" data-rw="${i}">${x.paid ? 'わたした ✓' : 'まだ'}</button></div>`).join('')}</div>` : '<div class="small">まだ ごほうびは ありません</div>'}
     <div class="field"><label>まちがいさがし 1日の まい数</label>${seg('sMg', [[1, '1まい'], [2, '2まい'], [3, '3まい']], S.set.mgMax)}</div>
   </div>
@@ -1366,9 +1371,9 @@ function settings() {
   const segBind = (id, fn) => $$(`#${id} button`).forEach(b => b.onclick = () => { $$(`#${id} button`).forEach(x => x.classList.toggle('on', x === b)); fn(b.dataset.v); save(); });
   const reset0 = () => { if (S.today && !S.today.st) S.today = null; };
   segBind('sMg', v => S.set.mgMax = +v);
-  segBind('sRwS', v => { S.set.rwStars = +v; settings(); });
+  segBind('sRwS', v => { S.set.rwStars = +v; rwRebase(); save(); settings(); });
   segBind('sRwY', v => S.set.rwYen = +v);
-  segBind('sRwC', v => { S.set.rwCap = +v; settings(); });
+  segBind('sRwC', v => { S.set.rwCap = +v; rwRebase(); save(); settings(); });
   $$('[data-rw]').forEach(b => b.onclick = () => { const x = S.rw[+b.dataset.rw]; x.paid = !x.paid; save(); settings(); });
   drawCharts();
   $$('.bud').forEach(b => b.onclick = () => { S.bi = +b.dataset.b; S.bd = todayKey(); save(); settings(); });
@@ -1405,6 +1410,7 @@ function settings() {
 const FREE = ['zukan', 'dress', 'abc', 'review']; // ワンセット前でも ひらけるもの
 const MODES = { listen: gListen, pairs: gPairs, meaning: gMeaning, spell: gSpell, dialog: gDialog, order: gOrder, abc, grammar, review, zukan, mock: mockMenu, dress };
 loadRoot();
+Object.values(root.profiles).forEach(rwMigrate); save();
 if (!S.log) { S.log = {}; if (S.lastDay === todayKey()) dlog().st = Math.min(S.earned, RW().cap); }
 home();
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
