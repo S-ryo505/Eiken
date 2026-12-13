@@ -1,6 +1,6 @@
 'use strict';
 /* ===== ここえいご  app.js ===== */
-const APP_VER = '2.5.0';
+const APP_VER = '2.6.0';
 const $ = (s, e = document) => e.querySelector(s);
 const $$ = (s, e = document) => [...e.querySelectorAll(s)];
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -81,11 +81,14 @@ function loadRoot() {
   Object.values(root.profiles).forEach(fixProfile);
   if (!root.profiles[root.cur]) root.cur = Object.keys(root.profiles)[0];
   S = root.profiles[root.cur];
+  if (typeof stampProf === 'function') Object.values(root.profiles).forEach(P => stampProf(P, true));
 }
-function save() {
+function save(noSync) {
   if (trial) return; // おためしモードは保存しない
   root.profiles[root.cur] = S;
+  if (typeof stampProf === 'function') stampProf(S); // 同期用：どこを いつ かえたか
   try { localStorage.setItem(KEY, JSON.stringify(root)); } catch (e) { }
+  if (!noSync && typeof syncSoon === 'function') syncSoon();
 }
 
 /* ---------- 星・レベル・れんぞく ---------- */
@@ -140,6 +143,7 @@ function ws(en) { return S.words[en] || (S.words[en] = { b: 0, d: 0, ok: 0, ng: 
 function grade(en, ok) {
   const s = ws(en), now = Date.now();
   if (ok) s.ok++; else s.ng++;
+  s.t = now; // 同期用（あとで答えた方を つかう）
   if (PRACTICE) { if (!ok) { s.b = Math.min(s.b || 1, 1); s.d = now + DAY - 3 * 3600e3; } return; }
   if (SESSION.has(en)) { if (!ok) { s.b = 1; s.d = now + DAY - 3 * 3600e3; } return; }
   SESSION.add(en);
@@ -427,7 +431,8 @@ function applyBg() {
   document.documentElement.style.setProperty('--bg1', b.c[0]);
   document.documentElement.style.setProperty('--bg2', b.c[1]);
 }
-function show(html) { stopVoice(); closeModal(); app.innerHTML = html; window.scrollTo(0, 0); applyBg(); }
+let SCR = ''; // いまの画面（同期で ホームを 描きなおしてよいか の はんだんに使う）
+function show(html) { SCR = ''; stopVoice(); closeModal(); app.innerHTML = html; window.scrollTo(0, 0); applyBg(); }
 function subHead(title, back = home) {
   setTimeout(() => { const b = $('#backBtn'); if (b) b.onclick = () => back(); }, 0);
   return `<div class="topbar"><button class="iconbtn" id="backBtn" aria-label="もどる">←</button><div class="ttl" style="font-size:20px">${title}</div></div>`;
@@ -533,6 +538,7 @@ function home() {
   <p class="small center" style="margin-top:18px">ここえいご v${APP_VER}</p>
  </div>`);
   $('#gear').onclick = settings;
+  SCR = 'home';
   $('#greet').onclick = () => say(gEn);
   stage3d($('#m3d'));
   if ($('#setBtn')) $('#setBtn').onclick = () => runStage(T.st);
@@ -564,7 +570,10 @@ function welcome() {
    <div class="field" style="margin-top:16px"><input type="text" id="nm" placeholder="なまえ" maxlength="12" style="font-size:22px;text-align:center"></div>
    <div class="field"><label>めざす級</label><div class="seg" id="lvSeg" style="justify-content:center"><button data-v="5" class="on">英検5級</button><button data-v="4">英検4級</button></div></div>
    <button class="btn big" id="go">はじめる ▶</button>
-   <p class="small">※ 音が出ます。タブレットの音量を あげてね</p></div>`);
+   <p class="small">※ 音が出ます。タブレットの音量を あげてね</p>
+   <button class="btn sm sub" id="syW" style="margin-top:14px">☁️ ほかの端末の きろくを つかう（おうちの人）</button></div>`);
+  SCR = 'welcome';
+  $('#syW').onclick = () => syncSetup();
   stage3d($('#m3d'));
   let lv = 5;
   $$('#lvSeg button').forEach(b => b.onclick = () => { lv = +b.dataset.v; $$('#lvSeg button').forEach(x => x.classList.toggle('on', x === b)); });
@@ -1308,6 +1317,7 @@ function settings() {
     <div class="list" style="margin-top:8px">${profs.map(([id, p]) => `<button class="row-btn" data-p="${id}"><span class="i">${id === root.cur ? '🐰' : '👤'}</span><span class="t">${esc(p.name || '（なまえなし）')}</span><span class="small">⭐${p.earned}</span></button>`).join('')}</div>
     <button class="btn sm sub" id="addP" style="margin-top:10px">＋ 人を ふやす</button>
   </div>
+  ${syncPanelHTML()}
   ${DEBUG ? `<div class="panel" style="border:3px dashed var(--purple)">
     <b>🔧 おうちの人モード</b><div class="small">バージョンを 5かい つづけて おすと 出たり きえたり します</div>
     <div class="switch"><span><b>ワンセットが おわるまで ゲームを ロック</b><br><span class="small">ずかん・きせかえ・ABC・おうちの人と見る は いつでも ひらけます</span></span><button class="tog ${S.set.lock ? 'on' : ''}" id="sLock"></button></div>
@@ -1363,6 +1373,7 @@ function settings() {
     };
   }
   bindBasic();
+  SCR = 'settings'; syncPanelBind();
   $('#ver').onclick = () => {
     const now = Date.now(); verTaps = verTaps.filter(t => now - t < 3000); verTaps.push(now);
     if (verTaps.length >= 5) { verTaps = []; DEBUG = !DEBUG; toast(DEBUG ? '🔧 おうちの人モード' : 'ふつうの せってい'); settings(); }
@@ -1397,12 +1408,13 @@ function settings() {
     try {
       const j = JSON.parse(await f.text()); if (!j.profiles) throw 0;
       if (!confirm('いまの きろくを、このファイルの きろくで おきかえます。よろしいですか？')) return;
-      localStorage.setItem(KEY, JSON.stringify(j)); trial = false; loadRoot(); toast('読み込みました'); home();
+      Object.values(j.profiles).forEach(P => { P.ep = Date.now(); delete P._h; }); // 同期先より こちらを ゆうせん
+      localStorage.setItem(KEY, JSON.stringify(j)); trial = false; loadRoot(); save(); toast('読み込みました'); home();
     } catch (err) { alert('ファイルを 読み込めませんでした'); }
   };
   $('#reset').onclick = () => {
     if (!confirm(`${S.name} の きろくを ぜんぶ けします。よろしいですか？`)) return;
-    const n = S.name, set = S.set; S = freshProfile(n); S.set = set; root.profiles[root.cur] = S; trial = false; save(); home();
+    const n = S.name, set = S.set; S = freshProfile(n); S.set = set; S.ep = Date.now(); root.profiles[root.cur] = S; trial = false; save(); home();
   };
 }
 
@@ -1413,6 +1425,7 @@ loadRoot();
 Object.values(root.profiles).forEach(rwMigrate); save();
 if (!S.log) { S.log = {}; if (S.lastDay === todayKey()) dlog().st = Math.min(S.earned, RW().cap); }
 home();
+if (typeof syncBoot === 'function') syncBoot();
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
   navigator.serviceWorker.register('sw.js').catch(() => { });
 }
