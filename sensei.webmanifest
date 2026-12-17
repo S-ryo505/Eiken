@@ -1,0 +1,16 @@
+{
+  "id": "sensei.html",
+  "name": "ママと えいご（ここえいご）",
+  "short_name": "ママとえいご",
+  "description": "ここえいご と つながる、おうちで 教える 英語の 台本",
+  "start_url": "sensei.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#fff6fb",
+  "theme_color": "#8a7bff",
+  "lang": "ja",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}

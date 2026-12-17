@@ -1,6 +1,6 @@
 'use strict';
 /* ===== ここえいご  app.js ===== */
-const APP_VER = '2.6.0';
+const APP_VER = '2.7.0';
 const $ = (s, e = document) => e.querySelector(s);
 const $$ = (s, e = document) => [...e.querySelectorAll(s)];
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -484,6 +484,7 @@ function greeting() {
   return ['Good evening!', 'こんばんは'];
 }
 function home() {
+  if (window.SENSEI) return senseiBack(); // ママと えいご の ページでは そちらに もどる
   if (!S.name) return welcome();
   const BB = buddy(), T = todaySet(), doneToday = setDone();
   const locked = S.set.lock && !doneToday;
@@ -523,6 +524,7 @@ function home() {
    <div class="steps">${STAGES.map((st, k) => `<div class="step ${k < T.st ? 'ok' : k === T.st && !doneToday ? 'now' : ''}"><div class="si">${k < T.st ? '✅' : st.icon}</div><div class="sn">${st.name}</div></div>`).join('')}</div>
    ${doneToday ? okwCard() : `<button class="btn big" id="setBtn">${T.st ? `つづきから（${T.st + 1}/${STAGES.length}）▶` : 'スタート ▶'}</button>`}
   </div>
+  ${typeof kidCrsCard === 'function' ? kidCrsCard() : ''}
   <div class="week">${week}</div>
   ${(() => { const r = RW(), pts = rewardPts() - rwFrom().pts, cur = ((pts % r.stars) + r.stars) % r.stars; return `<div class="rwline">🎁 ⭐${r.stars}こで パパから ごほうび！ <b>${cur}</b> / ${r.stars}<div class="meter" style="height:8px;margin:3px 0 0"><i style="width:${cur / r.stars * 100}%"></i></div><span class="small">※ 1日 ⭐${r.cap}こまで かぞえるよ</span></div>`; })()}
   <div id="voiceNote"></div>
@@ -540,6 +542,7 @@ function home() {
   $('#gear').onclick = settings;
   SCR = 'home';
   $('#greet').onclick = () => say(gEn);
+  $$('.crscard [data-say]').forEach(b => b.onclick = () => say(b.dataset.say));
   stage3d($('#m3d'));
   if ($('#setBtn')) $('#setBtn').onclick = () => runStage(T.st);
   if ($('#moreBtn')) $('#moreBtn').onclick = () => okawari();
@@ -911,11 +914,15 @@ function todaySet() {
     const key = new Set([...fresh, ...due].flatMap(w => tokens(w.en)));
     // 今日のことばが入った文・今日のレッスンの文をゆうせん
     const units = new Set(fresh.map(w => w.un).filter(Boolean));
-    const hit = (x, u) => tokens(x).filter(k => key.has(k)).length + (u && units.has(u) ? 3 : 0) + Math.random() * .9;
+    const wkTok = new Set((typeof crsActive === 'function' && crsActive()) ? ((CRS.find(w => w.n === curWeek()) || {}).key || []).flatMap(k => tokens(nm(k[0]))) : []);
+    const hit = (x, u) => tokens(x).filter(k => key.has(k)).length + tokens(x).filter(k => wkTok.has(k)).length * .5 + (u && units.has(u) ? 3 : 0) + Math.random() * .9;
     const okLv = x => (x.lv || 5) >= S.set.lvl || x.u;
     const dl = DIALOGS.map((d, k) => [k, d, hit(d.q + ' ' + d.a, d.u)]).filter(([, d]) => okLv(d)).sort((a, b) => b[2] - a[2]);
     const sn = SENTENCES.map((x, k) => [k, x, hit(x.en, x.u)]).filter(([, x]) => okLv(x)).sort((a, b) => b[2] - a[2]);
-    const gq = shuffle(GRAMMAR.filter(g => g.lv >= S.set.lvl).flatMap((g, gi) => g.quiz.map((q, qi) => [GRAMMAR.indexOf(g), qi])));
+    let gq = shuffle(GRAMMAR.filter(g => g.lv >= S.set.lvl).flatMap((g, gi) => g.quiz.map((q, qi) => [GRAMMAR.indexOf(g), qi])));
+    // ママと えいご の 今週の かたちが あれば それを ゆうせん
+    const wg = (typeof crsActive === 'function' && crsActive()) ? (CRS.find(w => w.n === curWeek()) || {}).g || [] : [];
+    if (wg.length) { const f = gq.filter(([g]) => wg.includes(g)); if (f.length) gq = f.concat(gq); }
     S.today = { d: t, bk: BOOKWORDS.length, fresh: fresh.map(w => w.id), due: due.map(w => w.id), st: 0, dlg: dl.slice(0, 2).map(x => x[0]), ord: sn.slice(0, 2).map(x => x[0]), gram: gq.slice(0, 1) };
     save();
   }
@@ -1258,7 +1265,7 @@ function dress() {
 function drawCharts() {
   const el = $('#chartPanel'); if (!el) return;
   const N = 30, days = [];
-  for (let k = N - 1; k >= 0; k--) { const d = dayOffset(-k); const L = (S.log || {})[d] || { q: S.days[d] || 0, ms: 0, h: {} }; days.push({ d, q: L.q || 0, min: Math.round((L.ms || 0) / 60000), set: !!L.set || (S.lessonDay === d), h: L.h || {} }); }
+  for (let k = N - 1; k >= 0; k--) { const d = dayOffset(-k); const L = (S.log || {})[d] || { q: S.days[d] || 0, ms: 0, h: {} }; days.push({ d, q: L.q || 0, min: Math.round((L.ms || 0) / 60000), set: !!L.set || (S.lessonDay === d), mm: L.mm || 0, h: L.h || {} }); }
   const act = days.filter(x => x.q > 0), setN = days.filter(x => x.set).length;
   let best = 0, cur = 0; days.forEach(x => { cur = x.q > 0 ? cur + 1 : 0; best = Math.max(best, cur); });
   const avgMin = act.length ? Math.round(act.reduce((a, x) => a + x.min, 0) / act.length) : 0;
@@ -1271,6 +1278,7 @@ function drawCharts() {
     const h = (x.q / maxQ) * (H - pb - 8), X = pl + i * bw + 1.5, wd = bw - 3, Y = H - pb - h;
     if (x.q) bars += `<path d="M${X} ${H - pb} V${Y + 3} Q${X} ${Y} ${X + 3} ${Y} H${X + wd - 3} Q${X + wd} ${Y} ${X + wd} ${Y + 3} V${H - pb} Z" fill="#8a7bff"/>`;
     if (x.set) bars += `<text x="${X + wd / 2}" y="${H - pb + 9}" font-size="9" text-anchor="middle" fill="#1fa774" font-weight="800">✓</text>`;
+    if (x.mm) bars += `<text x="${X + wd / 2}" y="${Y - 3}" font-size="9" text-anchor="middle" fill="#ff5c93">♥</text>`;
     const dt = new Date(x.d); if (dt.getDay() === 1 || i === N - 1) bars += `<text x="${i === N - 1 ? W : X + wd / 2}" y="${H - 2}" font-size="8.5" text-anchor="${i === N - 1 ? 'end' : 'middle'}" fill="#7a6580">${x.d.slice(5).replace('-', '/')}</text>`;
     bars += `<rect class="hit" data-i="${i}" x="${pl + i * bw}" y="0" width="${bw}" height="${H}" fill="transparent"/>`;
   });
@@ -1289,13 +1297,13 @@ function drawCharts() {
   const GH = 14 + rowsD.length * (ch + 2);
   el.innerHTML = `<b>📊 がくしゅうの きろく（さいきん30日）</b>
     <div class="stats"><div><b>${act.length}</b><span>やった日</span></div><div><b>${setN}</b><span>ワンセット<br>たっせい日</span></div><div><b>${avgMin}</b><span>1日へいきん<br>（ふん）</span></div><div><b>${best}</b><span>さいちょう<br>れんぞく</span></div></div>
-    <div class="small" style="margin-top:8px">1日の もんだい数（✓＝ワンセット たっせい）。ぼうを おすと くわしく 出ます</div>
+    <div class="small" style="margin-top:8px">1日の もんだい数（✓＝ワンセット たっせい、♥＝ママとの回）。ぼうを おすと くわしく 出ます</div>
     <svg viewBox="0 0 ${W} ${H}" class="chart" id="barChart">${bars}</svg><div class="tip small" id="barTip">　</div>
     <div class="small" style="margin-top:6px">なんじに やったか（さいきん14日、こい色ほど たくさん）</div>
     <svg viewBox="0 0 ${W} ${GH}" class="chart">${grid}</svg>
     <div class="legend small">すくない <i style="background:${ramp[1]}"></i><i style="background:${ramp[2]}"></i><i style="background:${ramp[3]}"></i><i style="background:${ramp[4]}"></i> おおい</div>
     <div class="small" style="margin-top:6px">※ 時間は こたえた かんかくから 計算した めやすです（1もん さいだい1分）。v2.3.0 より前の日は もんだい数だけ わかります。</div>`;
-  $$('#barChart .hit').forEach(r => { const f = () => { const x = days[+r.dataset.i]; $('#barTip').textContent = `${x.d.slice(5).replace('-', '/')}：${x.q}もん・やく${x.min}ふん${x.set ? '・ワンセット ✓' : ''}`; $$('#barChart .hit').forEach(z => z.setAttribute('fill', 'transparent')); r.setAttribute('fill', 'rgba(138,123,255,.12)'); }; r.addEventListener('pointerenter', f); r.addEventListener('click', f); });
+  $$('#barChart .hit').forEach(r => { const f = () => { const x = days[+r.dataset.i]; $('#barTip').textContent = `${x.d.slice(5).replace('-', '/')}：${x.q}もん・やく${x.min}ふん${x.set ? '・ワンセット ✓' : ''}${x.mm ? '・ママとの回 ♥' : ''}`; $$('#barChart .hit').forEach(z => z.setAttribute('fill', 'transparent')); r.setAttribute('fill', 'rgba(138,123,255,.12)'); }; r.addEventListener('pointerenter', f); r.addEventListener('click', f); });
 }
 let DEBUG = false, verTaps = [];
 function settings() {

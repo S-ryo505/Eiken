@@ -136,6 +136,7 @@ function mergeProf(a, b) { // a：この端末、b：GitHub
     const x = (a.log || {})[d], y = (b.log || {})[d];
     if (!x || !y) { o.log[d] = x || y; continue; }
     o.log[d] = { q: Math.max(x.q || 0, y.q || 0), ok: Math.max(x.ok || 0, y.ok || 0), ms: Math.max(x.ms || 0, y.ms || 0), st: Math.max(x.st || 0, y.st || 0), h: mergeNum(x.h, y.h) };
+    const mm = Math.max(x.mm || 0, y.mm || 0); if (mm) o.log[d].mm = mm;
     const st = Math.max(x.set || 0, y.set || 0); if (st) o.log[d].set = st;
   }
   // きょうのワンセット：同じ日なら進んでいる方（同じならGitHub側＝2台で同じ問題）
@@ -154,6 +155,15 @@ function mergeProf(a, b) { // a：この端末、b：GitHub
   // パパからの ごほうび：長い方。「わたした ✓」は あとで変えた方
   const ra = a.rw || [], rb = b.rw || [], rp = lw('rwp') === a ? ra : rb;
   o.rw = (ra.length >= rb.length ? ra : rb).map((x, i) => Object.assign({}, x, rp[i] ? { paid: !!rp[i].paid } : {}));
+  // ママと えいご：おわった回は 長い方（同じなら あと）、チェックは あとで つけた方、開始日は あとで かえた方
+  if (a.crs || b.crs) {
+    const ca = a.crs || {}, cb = b.crs || {}, c = {};
+    const sx = (ca.su || 0) > (cb.su || 0) ? ca : cb.start ? cb : ca; c.start = sx.start; c.su = Math.max(ca.su || 0, cb.su || 0);
+    c.done = Object.assign({}, ca.done); for (const [k, v] of Object.entries(cb.done || {})) { const q = c.done[k]; if (!q || v.len > q.len || (v.len === q.len && (v.t || 0) > (q.t || 0))) c.done[k] = v; }
+    c.skip = mergeNum(ca.skip, cb.skip);
+    c.ck = JSON.parse(JSON.stringify(ca.ck || {})); for (const [n, m] of Object.entries(cb.ck || {})) { const t = c.ck[n] = c.ck[n] || {}; for (const [i, v] of Object.entries(m)) if (!t[i] || (v[1] || 0) > (t[i][1] || 0)) t[i] = v; }
+    o.crs = c;
+  }
   // そのほか（知らない項目）はこの端末の値
   for (const k of Object.keys(a)) if (!(k in o) && k !== '_h') o[k] = a[k];
   for (const k of Object.keys(b)) if (!(k in o) && k !== '_h') o[k] = b[k];
@@ -170,7 +180,7 @@ const profEmpty = P => !P || (!P.name && !Object.keys(P.words || {}).length);
 
 /* ---------- 同期の本体 ---------- */
 // クイズ中は いま使っている人の記録を 書きかえない（終わってから合体する）
-const syncIdle = () => ['home', 'welcome', 'settings', 'sync'].includes(typeof SCR !== 'undefined' ? SCR : '');
+const syncIdle = () => ['home', 'welcome', 'settings', 'sync', 'sensei', 'sensei-doc', 'lesson'].includes(typeof SCR !== 'undefined' ? SCR : '');
 function applyProf(id, m) {
   let P = root.profiles[id];
   if (!P) { P = root.profiles[id] = {}; }
@@ -247,7 +257,7 @@ function syncSoon(ms) {
 function syncRefresh() {
   if (typeof checkReward === 'function' && S && S.name) checkReward();
   if ($('#modal')) return;
-  if (SCR === 'home' || SCR === 'welcome') home();
+  if (SCR === 'home' || SCR === 'welcome' || (SCR === 'sensei' && !LESSON && typeof sensei === 'function')) home();
   else if (SCR === 'settings') toast('☁️ ほかの端末の きろくを うけとりました');
 }
 function syncWhen() { if (!SYNC.last) return 'まだ同期していません'; const d = new Date(SYNC.last); return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; }
@@ -279,7 +289,7 @@ function syncPanelBind() {
 }
 function syncSetup() {
   const M = manadoriSync(), L = SYNC_LINK || {};
-  show(`<div class="sub">${subHead('☁️ 端末どうしの同期', () => (S.name ? settings() : welcome()))}
+  show(`<div class="sub">${subHead('☁️ 端末どうしの同期', () => (window.SENSEI ? sensei() : S.name ? settings() : welcome()))}
    <div class="panel"><p class="small" style="margin-top:0">2台以上で 同じきろくを 使うための せっていです（おうちの人へ）。きろくは <b>この端末で暗号化</b>してから、GitHub の非公開リポジトリの <b>kokoeigo</b> フォルダに置きます。まなドリ（中学生の記録）とは べつのファイルです。</p></div>
    ${M && !L.r ? `<div class="panel" style="border:3px solid var(--mint)"><b>まなドリと同じ保存先で つなぐ（おすすめ）</b>
      <p class="small">この端末の まなドリは「${esc(M.ghr)}」に つながっています。合言葉を入れなくても、同じ鍵で つなげます。</p>
